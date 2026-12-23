@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><title>University App admin</title>
+<style>
+:root{--p:#3543ca;--l:#e1e3ef;--m:#62677e}*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,sans-serif;color:#14163b;background:#f4f4fa}
+header{background:linear-gradient(110deg,#6875e8,#3543ca);color:#fff;padding:14px 20px;display:flex;gap:14px;align-items:center;position:sticky;top:0;z-index:2}header b{font-size:18px;flex:1}
+main{display:flex;max-width:1200px;margin:auto}nav{width:200px;padding:16px 8px;flex:none}nav button{display:block;width:100%;text-align:left;background:none;color:inherit;margin:2px 0}nav .on{background:#e4e7ff;color:var(--p);font-weight:600}
+#ed{flex:1;min-width:0;padding:20px}button{font:inherit;border:0;border-radius:9px;padding:9px 14px;background:#e9ebf7;color:#14163b;cursor:pointer}button.p{background:var(--p);color:#fff}header button.p{background:#fff;color:var(--p)}button:disabled{opacity:.5}button.x{color:#b3202f;background:#fdecee}
+.c{background:#fff;border:1px solid var(--l);border-radius:12px;padding:12px 14px;margin:10px 0}.c>summary{cursor:pointer;font-weight:600}.r{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0;align-items:center}
+.g{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:10px}.w{grid-column:1/-1}label{font-size:13px;color:var(--m);display:block}input,textarea,select{font:inherit;color:#14163b;width:100%;padding:8px 10px;border:1px solid #c9cce0;border-radius:8px;background:#fff;margin-top:3px}
+#login{max-width:340px;margin:12vh auto}#msg{font-size:14px}@media(max-width:700px){main{display:block}nav{width:auto;display:flex;overflow-x:auto}nav button{width:auto;white-space:nowrap}}
+</style>
+<header><b>University App admin</b><span id="msg" role="status"></span><button id="save" class="p" disabled>Save</button></header>
+<form id="login" class="c"><h2>Sign in</h2><label>Admin key <input id="key" type="password" autocomplete="current-password" required></label><p><button class="p">Open</button></p></form>
+<main hidden><nav id="nav"></nav><section id="ed"></section></main>
+<script>
+'use strict';
+const $=i=>document.getElementById(i),H=(t,p,...k)=>{const e=Object.assign(document.createElement(t),p||{});e.append(...k.filter(x=>x!=null));return e};
+let key=sessionStorage.k||'',db,sec='timetable',val,dirty=false,day;
+const say=(t)=>{$('msg').textContent=t},mark=()=>{dirty=true;$('save').disabled=false;say('Unsaved changes')};
+const pretty=s=>s.replace(/([A-Z])/g,' $1').replace(/^./,c=>c.toUpperCase());
+// From the local server (localhost) this page edits this Mac's copy; from anywhere else (the web link, or opened as a file) it edits the online backend.
+const API=/^(localhost|127\.0\.0\.1)$/.test(location.hostname)?'':'https://jpqxrrvohryfoaqakhac.supabase.co/functions/v1/uni';document.querySelector('header b').textContent+=API?' · Online':' · This Mac';
+async function api(u,m,b){const r=await fetch(API+u,{method:m||'GET',headers:{'x-admin-key':key,'content-type':'application/json'},body:b&&JSON.stringify(b)}),j=await r.json();if(!r.ok)throw Error(j.error);return j}
+const iso=n=>{const d=new Date();d.setDate(d.getDate()+n);return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const OPT={status:{quizzes:['Active','Submitted','Closed'],documents:['Approved','Pending','Rejected'],grievances:['Open','In Progress','Completed'],visitors:['Pending','Approved','Rejected'],training:['Pending','Verified','Rejected']},consent:['Pending','Approved'],kind:{subjects:['Theory','Practical'],hostel:['Leave','Outing']},type:{subjects:['LECTURE','LAB','TUTORIAL'],timetable:['LECTURE','LAB','TUTORIAL']}};
+function blank(v){return Array.isArray(v)?[]:v&&typeof v=='object'?Object.fromEntries(Object.entries(v).map(([k,x])=>[k,blank(x)])):typeof v=='number'?0:typeof v=='boolean'?false:''}
+function field(o,k){const v=o[k];
+ if(v&&typeof v=='object'){return H('div',{className:'w'},H('details',{className:'c',open:!Array.isArray(v)},H('summary',{textContent:pretty(k)+(Array.isArray(v)?' ('+v.length+')':'')}),edit(v,k)))}
+ let op=OPT[k];if(op&&!Array.isArray(op))op=op[sec];let e;
+ if(typeof v=='boolean'){e=H('select',{},H('option',{value:'true',textContent:'Yes'}),H('option',{value:'false',textContent:'No'}));e.value=String(v);e.onchange=()=>{o[k]=e.value=='true';mark()}}
+ else if(op){e=H('select',{},...[...new Set([v,...op])].map(x=>H('option',{value:x,textContent:x})));e.value=v;e.onchange=()=>{o[k]=e.value;mark()}}
+ else{e=H(String(v||'').length>60||/body|remark|items|full/.test(k)?'textarea':'input',{value:v??''});if(typeof v=='number'){e.type='number';e.step='any'}else if(k=='date')e.type='date';e.oninput=()=>{o[k]=typeof v=='number'?+e.value:e.value;mark()}}
+ const l=H('label',{className:e.tagName=='TEXTAREA'?'w':''},pretty(k),e);
+ if(k=='photo'){const f=H('input',{type:'file',accept:'image/jpeg,image/png'});f.onchange=async()=>{const b=await f.files[0].arrayBuffer();let s='';new Uint8Array(b).forEach(c=>s+=String.fromCharCode(c));try{const j=await api('/api/photo','POST',{name:o.name||'photo',data:btoa(s)});o[k]=e.value=j.photo;mark()}catch(x){say(x.message)}};l.append(f)}
+ return l}
+function title(x,i){return typeof x!='object'?String(x):[x.title||x.name||x.relatedTo||x.test||x.subject||x.reason||x.date||x.session||x.semester||x.level||x.relation||x.meal||x.time||'Item '+(i+1),x.date&&(x.title)?x.date:x.code||x.status||''].filter(Boolean).join(' · ')}
+const TPL={visitors:{name:'',contact:'',purpose:'',meetWith:'Self',persons:'1',vehicleNo:'',district:'',idLast4:'',address:'',status:'Pending',requestedOn:''},helpVideos:{category:'',title:'',banner:'',image:'',url:''},complaintOptions:{area:'',relatedTo:'',types:[]},library:{title:'',author:'',accessionNo:'',issuedOn:'',dueOn:'',returnedOn:'',status:'Issued'},lecture:{time:'09:00 AM - 09:55 AM',code:'',subject:'',room:'',faculty:'',type:'LECTURE'}};
+function edit(v,name){const box=H('div');
+ const draw=()=>{box.replaceChildren();
+ if(!Array.isArray(v)){box.append(H('div',{className:'g'},...Object.keys(v).map(k=>field(v,k))));return}
+ const add=(x)=>{v.unshift(x);mark();draw();const d=box.querySelector('details');if(d)d.open=true};
+ box.append(H('div',{className:'r'},H('button',{textContent:'+ Add new',onclick:()=>{const t=v[0]??TPL[name];if(t===undefined){const s=prompt('Value');if(s)add(s);return}if(typeof t!='object'){const s=prompt('Value',t);if(s)add(s);return}const n=blank(t);if('date'in n)n.date=iso(0);if(n.meals)n.meals=['Breakfast','Lunch','Snacks','Dinner'].map(meal=>({meal,items:''}));add(n)}})));
+ v.forEach((x,i)=>{const act=H('div',{className:'r'},typeof x=='object'?H('button',{textContent:'Duplicate',onclick:()=>add(structuredClone(x))}):null,H('button',{className:'x',textContent:'Delete',onclick:()=>{v.splice(i,1);mark();draw()}}));
+ box.append(typeof x=='object'?H('details',{className:'c'},H('summary',{textContent:title(x,i)}),edit(x),act):H('div',{className:'c r'},H('span',{textContent:x}),act))})};draw();return box}
+function times(){const box=H('div'),draw=()=>{const L=val[day]||[];const d=H('input',{type:'date',value:day,style:'width:auto'});d.onchange=()=>{if(d.value){day=d.value;draw()}};
+ box.replaceChildren(H('div',{className:'r'},...['Today','Tomorrow','Day after tomorrow'].map((t,i)=>H('button',{textContent:t,className:iso(i)==day?'p':'',onclick:()=>{day=iso(i);draw()}})),d),
+ H('div',{className:'r'},H('button',{textContent:'+ Add lecture',onclick:()=>{(val[day]=val[day]||[]).push({...TPL.lecture});mark();draw()}}),H('button',{textContent:'Copy this day to next day',disabled:!L.length,onclick:()=>{const n=new Date(day+'T12:00');n.setDate(n.getDate()+1);const t=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0');if((val[t]||[]).length&&!confirm('Replace the lectures on '+t+'?'))return;val[t]=structuredClone(L);day=t;mark();draw()}})),
+ ...L.map((x,i)=>{const s=H('select',{},H('option',{textContent:'Choose subject…',value:''}),...db.subjects.map(b=>H('option',{value:b.code,textContent:b.code+' '+b.name})));s.value=x.code;s.onchange=()=>{const b=db.subjects.find(b=>b.code==s.value);if(b){Object.assign(x,{code:b.code,subject:b.name,faculty:b.faculty.name,type:b.type});mark();draw()}};return H('div',{className:'c'},H('label',{},'Subject from list',s),edit(x),H('div',{className:'r'},H('button',{className:'x',textContent:'Delete',onclick:()=>{L.splice(i,1);if(!L.length)delete val[day];mark();draw()}})))}),
+ L.length?null:H('p',{textContent:'No lectures on '+day+'. The app shows "No Record Found".'}))};draw();return box}
+function open(s){if(dirty&&!confirm('Discard unsaved changes?'))return;sec=s;dirty=false;$('save').disabled=true;say('');val=structuredClone(db[s]);
+ $('nav').replaceChildren(...['timetable','subjects','notifications','quizzes','hostel','student',...Object.keys(db)].filter((k,i,a)=>a.indexOf(k)==i&&k!='version').map(k=>H('button',{textContent:pretty(k),className:k==s?'on':'',onclick:()=>open(k)})));
+ let c;if(s=='timetable'){day=day||iso(0);c=times()}else if(val&&typeof val=='object')c=edit(val,s);else{const o={[s]:val};c=field(o,s);c.oninput=()=>{val=o[s]}}
+ $('ed').replaceChildren(H('h2',{textContent:pretty(s)}),c)}
+$('save').onclick=async()=>{$('save').disabled=true;try{const j=await api('/api/section/'+sec,'PUT',{value:val,version:db.version||0});db[sec]=structuredClone(val);db.version=j.version;dirty=false;say('Saved. The app updates on next open or refresh.')}catch(e){say('Not saved: '+e.message);$('save').disabled=false}};
+async function start(){try{db=await api('/api/data');sessionStorage.k=key;$('login').hidden=true;document.querySelector('main').hidden=false;open(sec)}catch(e){say(e.message)}}
+$('login').onsubmit=e=>{e.preventDefault();key=$('key').value.trim();start()};onbeforeunload=e=>{if(dirty)e.preventDefault()};if(key)start();
+</script></html>
