@@ -1,0 +1,43 @@
+# Calls the app's backend twice a day, so the free Supabase project is not paused for being unused.
+# It prints only the HTTP status, never the data. The key is the repository secret APP_KEY.
+name: Keep backend awake
+on:
+  schedule:
+    - cron: '17 2,14 * * *'   # 07:47 and 19:47 India time
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency: keepalive
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Call the backend
+        env:
+          APP_KEY: ${{ secrets.APP_KEY }}
+        run: |
+          for i in 1 2 3; do
+            code=$(curl -s -o /dev/null -m 60 -w '%{http_code}' -H "x-app-key: $APP_KEY" 'https://jpqxrrvohryfoaqakhac.supabase.co/functions/v1/uni/api/data?v=0' || true)
+            echo "try $i: HTTP $code"
+            if [ "$code" = 200 ]; then exit 0; fi
+            sleep 20
+          done
+          echo "The backend did not answer. If the Supabase project is paused, restore it in the Supabase dashboard."
+          exit 1
+      - uses: actions/checkout@v4
+        if: always()
+      - name: Keep this schedule running
+        if: always()
+        run: |
+          # GitHub switches off scheduled runs in a repository that had no commit for 60 days.
+          age=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "last commit was $age days ago"
+          if [ "$age" -ge 40 ]; then
+            date -u +%F > .keepalive
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git add .keepalive
+            git commit -q -m 'Keep the daily backend check running'
+            git push -q
+          fi
